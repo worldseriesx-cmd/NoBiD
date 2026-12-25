@@ -11,7 +11,7 @@ jobs:
         with: {distribution: temurin, java-version: 17}
       - name: Create Android project
         run: |
-          mkdir www && cp index.html www/
+          mkdir www && cp index.html style.css www/
           npm init -y
           npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor-community/text-to-speech@4.1.0 @capacitor-community/background-geolocation@1 --legacy-peer-deps
           npx cap init NoBiD com.nobid.app --web-dir www
