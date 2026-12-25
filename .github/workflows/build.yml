@@ -13,13 +13,60 @@ jobs:
         run: |
           mkdir www && cp index.html www/
           npm init -y
-          npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor-community/text-to-speech@4.1.0
+          npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor-community/text-to-speech@4.1.0 @capacitor-community/background-geolocation@1 --legacy-peer-deps
           npx cap init NoBiD com.nobid.app --web-dir www
+          node -e "const f='capacitor.config.json',c=require('./'+f);c.android={useLegacyBridge:true};require('fs').writeFileSync(f,JSON.stringify(c))"
           npx cap add android
           P='android.permission'
-          for n in RECORD_AUDIO MODIFY_AUDIO_SETTINGS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
+          for n in RECORD_AUDIO MODIFY_AUDIO_SETTINGS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_MICROPHONE FOREGROUND_SERVICE_MEDIA_PLAYBACK FOREGROUND_SERVICE_LOCATION WAKE_LOCK POST_NOTIFICATIONS; do
             sed -i "s|</manifest>|<uses-permission android:name=\"$P.$n\"/></manifest>|" android/app/src/main/AndroidManifest.xml
           done
+          D=android/app/src/main/java/com/nobid/app
+          cat > $D/MainActivity.java <<'EOF'
+          package com.nobid.app;
+          import android.Manifest;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onResume() {
+              super.onResume();
+              if (Build.VERSION.SDK_INT >= 26 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                startForegroundService(new Intent(this, VoiceService.class));
+            }
+          }
+          EOF
+          cat > $D/VoiceService.java <<'EOF'
+          package com.nobid.app;
+          import android.app.*;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.os.*;
+          public class VoiceService extends Service {
+            private PowerManager.WakeLock lock;
+            @Override
+            public int onStartCommand(Intent i, int flags, int id) {
+              getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel("voice", "Intercom", NotificationManager.IMPORTANCE_LOW));
+              Notification n = new Notification.Builder(this, "voice").setContentTitle("NoBiD")
+                .setContentText("อินเตอร์คอมทำงานอยู่").setSmallIcon(android.R.drawable.ic_btn_speak_now).build();
+              if (Build.VERSION.SDK_INT >= 30)
+                startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+              else startForeground(7, n);
+              if (lock == null) {
+                lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nobid:voice");
+                lock.acquire(12 * 60 * 60 * 1000L);
+              }
+              return START_NOT_STICKY;
+            }
+            @Override public void onTaskRemoved(Intent i) { stopSelf(); }
+            @Override public void onDestroy() { if (lock != null && lock.isHeld()) lock.release(); }
+            @Override public IBinder onBind(Intent i) { return null; }
+          }
+          EOF
+          sed -i 's#</application>#<service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback"/></application>#' android/app/src/main/AndroidManifest.xml
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
