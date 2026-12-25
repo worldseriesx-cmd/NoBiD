@@ -4,28 +4,19 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
-<style>
-*{box-sizing:border-box;margin:0}html,body{height:100%}
-body{font-family:Anuphan,sans-serif;background:#0f5c46;color:#fff;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-header,#bar,#join{padding:12px}header{display:flex;justify-content:space-between;font-weight:700}
-#join{display:grid;gap:10px}input,button{font:inherit;padding:12px;border-radius:8px;border:0}
-button{background:#fff;color:#0f5c46;font-weight:700}
-#map{flex:1;min-height:0}#bar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#mic{grid-column:span 2;padding:22px;font-size:1.3rem}#mic.on{background:#ffd23f;color:#222}
-#find,#nav{display:flex;gap:8px;padding:8px}#find input{flex:1;min-width:0}
-#nav{background:#ffd23f;color:#222;justify-content:space-between;align-items:center}#turn{font-size:1.2rem}
-[hidden]{display:none!important}
-#sum{position:fixed;inset:0;z-index:2000;background:#fff;color:#173;overflow:auto;padding:40px 16px}
-#sum li{margin:10px 0}
-</style></head><body>
+<link rel="stylesheet" href="style.css"></head><body>
 <header><span>NoBiD</span><span id="info"></span></header>
+<main>
+<div id="map"></div>
+<div id="top">
+<div id="find" hidden><input id="q" placeholder="จะไปไหนดี" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
+<div id="nav" hidden><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิก</button></div>
+</div>
 <div id="join">
 <input id="name" placeholder="ชื่อเล่น" maxlength="20">
-<input id="code" placeholder="รหัสห้องของเพื่อน (เว้นว่างถ้าจะสร้างห้อง)" maxlength="6">
+<input id="code" placeholder="รหัสห้อง (เว้นว่างเพื่อสร้างใหม่)" maxlength="6">
 <button id="go">เข้าห้อง</button></div>
-<div id="find" hidden><input id="q" placeholder="จะไปไหน (หรือแตะแมพค้างไว้)"><button id="qgo">ค้นหา</button></div>
-<div id="nav" hidden><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิกนำทาง</button></div>
-<div id="map"></div>
+</main>
 <div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">สรุปทริปล่าสุด</button></div>
 <div id="sum" hidden></div>
 <script>
@@ -169,6 +160,7 @@ function stopNav(){dest=route=null;navLine?.remove();flag?.remove();$('nav').hid
 $('stopnav').onclick=stopNav;
 function choose(p,name){if(confirm('นำทางทุกคนไปที่ '+name+' ไหม')){const d={p,name};send({dest:d});go(d)}}
 map.on('contextmenu',e=>peer&&choose([e.latlng.lat,e.latlng.lng],'จุดที่ปักไว้'));
+$('q').onkeydown=e=>e.key==='Enter'&&$('qgo').click();
 $('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
   try{const c=map.getCenter(),r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&viewbox='+[c.lng-.5,c.lat+.5,c.lng+.5,c.lat-.5]+'&q='+encodeURIComponent(q))).json();
     if(!r[0])return alert('ไม่พบสถานที่ ลองพิมพ์ชื่อให้ละเอียดขึ้น หรือแตะแมพค้างไว้');
