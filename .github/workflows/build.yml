@@ -13,7 +13,7 @@ jobs:
         run: |
           mkdir www && cp index.html www/
           npm init -y
-          npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
+          npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor-community/text-to-speech@4.1.0
           npx cap init NoBiD com.nobid.app --web-dir www
           npx cap add android
           P='android.permission'
