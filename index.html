@@ -1,1 +1,121 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>NoBiD</title>
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}html,body{height:100%}
+body{font-family:Anuphan,sans-serif;background:#0f5c46;color:#fff;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header,#bar,#join{padding:12px}header{display:flex;justify-content:space-between;font-weight:700}
+#join{display:grid;gap:10px}input,button{font:inherit;padding:12px;border-radius:8px;border:0}
+button{background:#fff;color:#0f5c46;font-weight:700}
+#map{flex:1;min-height:0}#bar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#mic{grid-column:span 2;padding:22px;font-size:1.3rem}#mic.on{background:#ffd23f;color:#222}
+[hidden]{display:none!important}
+#sum{position:fixed;inset:0;z-index:2000;background:#fff;color:#173;overflow:auto;padding:40px 16px}
+#sum li{margin:10px 0}
+</style></head><body>
+<header><span>NoBiD</span><span id="info"></span></header>
+<div id="join">
+<input id="name" placeholder="ชื่อเล่น" maxlength="20">
+<input id="code" placeholder="รหัสห้องของเพื่อน (เว้นว่างถ้าจะสร้างห้อง)" maxlength="6">
+<button id="go">เข้าห้อง</button></div>
+<div id="map"></div>
+<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">สรุปทริปล่าสุด</button></div>
+<div id="sum" hidden></div>
+<script>
+const $=id=>document.getElementById(id), PRE='nobid-v1-';
+const map=L.map('map').setView([13.75,100.5],6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+let peer,stream,me='',pos=null,host=false,centered=false;
+const conns={},marks={},audios={};
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let trip=read('trip');
+$('name').value=read('name')||'';
 
+function status(){$('info').textContent=peer?'ห้อง '+room+' · '+(Object.keys(conns).length+1)+' คน':''}
+let room='';
+function mark(id,name,p){
+  if(!marks[id]){const el=document.createElement('b');el.textContent=name;
+    marks[id]=L.circleMarker(p,{radius:9,color:'#fff',fillColor:id==='me'?'#0f5c46':'#e8590c',fillOpacity:1}).addTo(map).bindTooltip(el,{permanent:true,direction:'top'})}
+  marks[id].setLatLng(p)}
+const send=(m,c)=>(c?[c]:Object.values(conns)).forEach(x=>x.open&&x.send(m));
+function drop(id){delete conns[id];marks[id]?.remove();delete marks[id];audios[id]?.remove();delete audios[id];status()}
+function data(c){
+  c.on('open',()=>{conns[c.peer]=c;status();
+    if(host)send({peers:Object.keys(conns).filter(i=>i!==c.peer)},c);
+    if(pos)send({name:me,pos},c)});
+  c.on('data',m=>{
+    if(m.peers)m.peers.forEach(connect);
+    if(m.pos)mark(c.peer,m.name,m.pos);
+    if(m.trip==='start')start();
+    if(m.trip==='end')end()});
+  c.on('close',()=>drop(c.peer))}
+function hear(call){call.on('stream',s=>{let a=audios[call.peer];
+  if(!a){a=audios[call.peer]=new Audio();a.autoplay=true;document.body.append(a)}
+  a.srcObject=s;a.play().catch(()=>{})})}
+function connect(id){data(peer.connect(id,{reliable:true}));hear(peer.call(id,stream))}
+
+$('go').onclick=async()=>{
+  me=$('name').value.trim();if(!me)return alert('ใส่ชื่อเล่นก่อน');
+  write('name',me);
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+  catch(e){return alert('เปิดสิทธิ์ไมโครโฟนก่อน')}
+  stream.getAudioTracks()[0].enabled=false;
+  const typed=$('code').value.trim().toUpperCase();
+  host=!typed;room=typed||Math.random().toString(36).slice(2,8).toUpperCase();
+  $('go').disabled=true;
+  peer=host?new Peer(PRE+room):new Peer();
+  peer.on('open',()=>{$('join').hidden=true;$('bar').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
+  peer.on('connection',data);
+  peer.on('call',c=>{c.answer(stream);hear(c)});
+  peer.on('disconnected',()=>setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000));
+  peer.on('error',e=>{if(e.type==='peer-unavailable')alert('ไม่พบห้องหรือเพื่อนหลุดไปแล้ว ลองปิดแอปแล้วเข้าใหม่');
+    else if(!$('join').hidden){alert('เชื่อมต่อไม่ได้: '+e.type);peer.destroy();peer=null;$('go').disabled=false}})};
+
+$('mic').onclick=()=>{const t=stream.getAudioTracks()[0];t.enabled=!t.enabled;
+  $('mic').classList.toggle('on',t.enabled);$('mic').textContent=t.enabled?'ไมค์เปิดอยู่ แตะเพื่อปิด':'ไมค์ปิดอยู่ แตะเพื่อพูด'};
+const awake=()=>navigator.wakeLock?.request('screen').catch(()=>{});
+document.addEventListener('visibilitychange',()=>!document.hidden&&peer&&awake());
+
+const dist=(a,b)=>map.distance(a,b);
+function gps(){navigator.geolocation.watchPosition(g=>{
+  if(g.coords.accuracy>60)return;
+  pos=[g.coords.latitude,g.coords.longitude];mark('me',me,pos);
+  if(!centered){map.setView(pos,15);centered=true}
+  send({name:me,pos});track()},e=>alert('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
+  setInterval(()=>pos&&send({name:me,pos}),10000);button()}
+function stopCheck(now){const a=trip.anchor;if(a&&now-a.t>=3e5)trip.stops.push({p:a.p,t:a.t,m:Math.round((now-a.t)/6e4)})}
+function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-1);
+  if(!lastP||dist(lastP,pos)>20){if(lastP)trip.km+=dist(lastP,pos)/1000;trip.path.push(pos)}
+  if(!trip.anchor)trip.anchor={p:pos,t:now};
+  else if(dist(trip.anchor.p,pos)>80){stopCheck(now);trip.anchor={p:pos,t:now}}
+  write('trip',trip)}
+function button(){$('trip').textContent=trip?'จบทริป':'เริ่มทริป'}
+function start(){if(trip)return;trip={t:Date.now(),path:[],stops:[],km:0,anchor:null};track();write('trip',trip);button()}
+function end(){if(!trip)return;stopCheck(Date.now());const done={...trip,end:Date.now()};trip=null;write('trip',null);write('last',done);button();summary(done)}
+$('trip').onclick=()=>{if(!trip){start();send({trip:'start'})}else if(confirm('จบทริปของทุกคนเลยไหม')){send({trip:'end'});end()}};
+$('last').onclick=()=>{const d=read('last');d?summary(d):alert('ยังไม่มีทริปที่จบ')};
+
+const time=t=>new Date(t).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
+let line;
+function add(tag,text){const e=document.createElement(tag);e.textContent=text;$('sum').append(e);return e}
+async function summary(d){
+  $('sum').textContent='';$('sum').hidden=false;
+  add('h2','สรุปทริป '+new Date(d.t).toLocaleDateString('th-TH'));
+  add('p',time(d.t)+' ถึง '+time(d.end)+' ระยะทาง '+d.km.toFixed(1)+' กม. แวะ '+d.stops.length+' จุด');
+  const ol=add('ol','');
+  add('button','ดูเส้นทางบนแมพ').onclick=()=>{$('sum').hidden=true;line?.remove();
+    if(d.path.length){line=L.polyline(d.path,{color:'#0f5c46',weight:5}).addTo(map);map.fitBounds(line.getBounds())}};
+  for(const s of d.stops){
+    const li=document.createElement('li');ol.append(li);
+    const text=n=>li.textContent=time(s.t)+' แวะ '+s.m+' นาที ที่ '+n;
+    text(s.p.map(x=>x.toFixed(4)).join(', '));
+    if(!s.name)try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=json&accept-language=th&lat='+s.p[0]+'&lon='+s.p[1]);
+      s.name=(await r.json()).display_name}catch(e){}
+    if(s.name)text(s.name);
+    await new Promise(r=>setTimeout(r,1100))}
+  write('last',d)}
+</script></body></html>
