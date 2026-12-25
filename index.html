@@ -86,11 +86,14 @@ const awake=()=>navigator.wakeLock?.request('screen').catch(()=>{});
 document.addEventListener('visibilitychange',()=>!document.hidden&&peer&&awake());
 
 const dist=(a,b)=>map.distance(a,b);
-function gps(){navigator.geolocation.watchPosition(g=>{
-  if(g.coords.accuracy>60)return;
-  pos=[g.coords.latitude,g.coords.longitude];mark('me',me,pos);
+function fix(lat,lon,acc){if(acc>60)return;
+  pos=[lat,lon];mark('me',me,pos);
   if(!centered){map.setView(pos,15);centered=true}
-  send({name:me,pos});track();guide()},e=>alert('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
+  send({name:me,pos});track();guide()}
+function gps(){const bg=window.Capacitor?.Plugins?.BackgroundGeolocation;
+  if(bg)bg.addWatcher({backgroundTitle:'NoBiD กำลังทำงาน',backgroundMessage:'กำลังแชร์ตำแหน่งกับเพื่อน',requestPermissions:true,stale:false,distanceFilter:5},
+    (l,e)=>{if(l)fix(l.latitude,l.longitude,l.accuracy);else if(e?.code==='NOT_AUTHORIZED')alert('เปิดสิทธิ์ตำแหน่งให้ NoBiD ก่อน')});
+  else navigator.geolocation.watchPosition(g=>fix(g.coords.latitude,g.coords.longitude,g.coords.accuracy),()=>alert('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
   setInterval(()=>pos&&send({name:me,pos}),10000);button()}
 function stopCheck(now){const a=trip.anchor;if(a&&now-a.t>=3e5)trip.stops.push({p:a.p,t:a.t,m:Math.round((now-a.t)/6e4)})}
 function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-1);
@@ -136,12 +139,20 @@ async function go(d){dest=d;$('nav').hidden=false;$('turn').textContent='กำ�
   flag?.remove();flag=L.marker(d.p).addTo(map);
   if(!pos){$('turn').textContent='รอสัญญาณ GPS';return}
   last=Date.now();
-  try{const r=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${pos[1]},${pos[0]};${d.p[1]},${d.p[0]}?steps=true&overview=full&geometries=geojson`)).json();
+  try{const q={locations:[{lat:pos[0],lon:pos[1]},{lat:d.p[0],lon:d.p[1]}],costing:'motor_scooter',costing_options:{motor_scooter:{use_primary:1,top_speed:80}}};
+    const r=await(await fetch('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)))).json();
     if(dest!==d)return;
-    route=r.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);steps=r.routes[0].legs[0].steps;i=1;said={};
+    const leg=r.trip.legs[0];route=decode(leg.shape);steps=leg.maneuvers.map(x=>step(x,route[x.begin_shape_index]));i=1;said={};
     navLine?.remove();navLine=L.polyline(route,{color:'#2563eb',weight:6}).addTo(map);
     map.setView(pos,17);guide()}
   catch(e){route=null;$('turn').textContent='หาเส้นทางไม่ได้ จะลองใหม่'}}
+function decode(t){const out=[];let k=0,v=[0,0];
+  while(k<t.length){for(const n of [0,1]){let r=0,sh=0,c;do{c=t.charCodeAt(k++)-63;r|=(c&31)<<sh;sh+=5}while(c>=32);v[n]+=r&1?~(r>>1):r>>1}out.push([v[0]/1e6,v[1]/1e6])}
+  return out}
+function step(x,p){const n=x.type;
+  const modifier={9:'slight right',10:'right',11:'sharp right',12:'uturn',13:'uturn',14:'sharp left',15:'left',16:'slight left',18:'slight right',19:'slight left',20:'slight right',21:'slight left',23:'slight right',24:'slight left'}[n];
+  const type=n>=4&&n<=6?'arrive':n===26?'roundabout':'turn';
+  return {maneuver:{location:[p[1],p[0]],type,modifier,exit:x.roundabout_exit_count},name:x.street_names?.[0]}}
 function offRoute(){const z=18,p=map.project(pos,z);let best=1e12;
   for(let k=1;k<route.length;k++)best=Math.min(best,L.LineUtil.pointToSegmentDistance(p,map.project(route[k-1],z),map.project(route[k],z)));
   return dist(pos,map.unproject([p.x+best,p.y],z))}
