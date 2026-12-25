@@ -12,6 +12,8 @@ header,#bar,#join{padding:12px}header{display:flex;justify-content:space-between
 button{background:#fff;color:#0f5c46;font-weight:700}
 #map{flex:1;min-height:0}#bar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #mic{grid-column:span 2;padding:22px;font-size:1.3rem}#mic.on{background:#ffd23f;color:#222}
+#find,#nav{display:flex;gap:8px;padding:8px}#find input{flex:1;min-width:0}
+#nav{background:#ffd23f;color:#222;justify-content:space-between;align-items:center}#turn{font-size:1.2rem}
 [hidden]{display:none!important}
 #sum{position:fixed;inset:0;z-index:2000;background:#fff;color:#173;overflow:auto;padding:40px 16px}
 #sum li{margin:10px 0}
@@ -21,6 +23,8 @@ button{background:#fff;color:#0f5c46;font-weight:700}
 <input id="name" placeholder="ชื่อเล่น" maxlength="20">
 <input id="code" placeholder="รหัสห้องของเพื่อน (เว้นว่างถ้าจะสร้างห้อง)" maxlength="6">
 <button id="go">เข้าห้อง</button></div>
+<div id="find" hidden><input id="q" placeholder="จะไปไหน (หรือแตะแมพค้างไว้)"><button id="qgo">ค้นหา</button></div>
+<div id="nav" hidden><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิกนำทาง</button></div>
 <div id="map"></div>
 <div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">สรุปทริปล่าสุด</button></div>
 <div id="sum" hidden></div>
@@ -50,6 +54,7 @@ function data(c){
   c.on('data',m=>{
     if(m.peers)m.peers.forEach(connect);
     if(m.pos)mark(c.peer,m.name,m.pos);
+    if(m.dest)go(m.dest);
     if(m.trip==='start')start();
     if(m.trip==='end')end()});
   c.on('close',()=>drop(c.peer))}
@@ -68,7 +73,7 @@ $('go').onclick=async()=>{
   host=!typed;room=typed||Math.random().toString(36).slice(2,8).toUpperCase();
   $('go').disabled=true;
   peer=host?new Peer(PRE+room):new Peer();
-  peer.on('open',()=>{$('join').hidden=true;$('bar').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
+  peer.on('open',()=>{$('join').hidden=true;$('bar').hidden=false;$('find').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
   peer.on('connection',data);
   peer.on('call',c=>{c.answer(stream);hear(c)});
   peer.on('disconnected',()=>setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000));
@@ -85,7 +90,7 @@ function gps(){navigator.geolocation.watchPosition(g=>{
   if(g.coords.accuracy>60)return;
   pos=[g.coords.latitude,g.coords.longitude];mark('me',me,pos);
   if(!centered){map.setView(pos,15);centered=true}
-  send({name:me,pos});track()},e=>alert('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
+  send({name:me,pos});track();guide()},e=>alert('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
   setInterval(()=>pos&&send({name:me,pos}),10000);button()}
 function stopCheck(now){const a=trip.anchor;if(a&&now-a.t>=3e5)trip.stops.push({p:a.p,t:a.t,m:Math.round((now-a.t)/6e4)})}
 function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-1);
@@ -118,4 +123,44 @@ async function summary(d){
     if(s.name)text(s.name);
     await new Promise(r=>setTimeout(r,1100))}
   write('last',d)}
+
+let dest,route,steps=[],i=0,said={},last=0,navLine,flag;
+const say=t=>window.Capacitor?.Plugins?.TextToSpeech?.speak({text:t,lang:'th-TH'}).catch(()=>{});
+const fmt=m=>m<1000?Math.round(m/10)*10+' เมตร':(m/1000).toFixed(1)+' กม.';
+function words(st){const {type,modifier,exit}=st.maneuver,road=st.name?' เข้า '+st.name:'';
+  const dir={left:'เลี้ยวซ้าย',right:'เลี้ยวขวา','slight left':'เบี่ยงซ้าย','slight right':'เบี่ยงขวา','sharp left':'หักซ้าย','sharp right':'หักขวา',uturn:'กลับรถ',straight:'ตรงไป'}[modifier]||'ตรงไป';
+  if(type==='arrive')return 'ถึงจุดหมาย';
+  if(type.includes('roundabout')||type==='rotary')return 'เข้าวงเวียน'+(exit?' ออกทางที่ '+exit:'')+road;
+  return dir+road}
+async function go(d){dest=d;$('nav').hidden=false;$('turn').textContent='กำลังหาเส้นทาง';$('eta').textContent=d.name;map.invalidateSize();
+  flag?.remove();flag=L.marker(d.p).addTo(map);
+  if(!pos){$('turn').textContent='รอสัญญาณ GPS';return}
+  last=Date.now();
+  try{const r=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${pos[1]},${pos[0]};${d.p[1]},${d.p[0]}?steps=true&overview=full&geometries=geojson`)).json();
+    if(dest!==d)return;
+    route=r.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);steps=r.routes[0].legs[0].steps;i=1;said={};
+    navLine?.remove();navLine=L.polyline(route,{color:'#2563eb',weight:6}).addTo(map);
+    map.setView(pos,17);guide()}
+  catch(e){route=null;$('turn').textContent='หาเส้นทางไม่ได้ จะลองใหม่'}}
+function offRoute(){const z=18,p=map.project(pos,z);let best=1e12;
+  for(let k=1;k<route.length;k++)best=Math.min(best,L.LineUtil.pointToSegmentDistance(p,map.project(route[k-1],z),map.project(route[k],z)));
+  return dist(pos,map.unproject([p.x+best,p.y],z))}
+function guide(){if(!dest||!pos)return;
+  if(!route||offRoute()>80){if(Date.now()-last>15000)go(dest);return}
+  const st=steps[i],m=st.maneuver.location,d=dist(pos,[m[1],m[0]]),text=words(st);
+  $('turn').textContent=fmt(d)+' '+text;
+  $('eta').textContent=dest.name;
+  map.panTo(pos);
+  if(d<50&&!said[i+'n']){said[i+'n']=said[i+'f']=1;say(text)}
+  else if(d<300&&!said[i+'f']){said[i+'f']=1;say('อีก '+fmt(d)+' '+text)}
+  if(d<30){if(i<steps.length-1)i++;else stopNav()}}
+function stopNav(){dest=route=null;navLine?.remove();flag?.remove();$('nav').hidden=true;map.invalidateSize()}
+$('stopnav').onclick=stopNav;
+function choose(p,name){if(confirm('นำทางทุกคนไปที่ '+name+' ไหม')){const d={p,name};send({dest:d});go(d)}}
+map.on('contextmenu',e=>peer&&choose([e.latlng.lat,e.latlng.lng],'จุดที่ปักไว้'));
+$('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
+  try{const c=map.getCenter(),r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&viewbox='+[c.lng-.5,c.lat+.5,c.lng+.5,c.lat-.5]+'&q='+encodeURIComponent(q))).json();
+    if(!r[0])return alert('ไม่พบสถานที่ ลองพิมพ์ชื่อให้ละเอียดขึ้น หรือแตะแมพค้างไว้');
+    const p=[+r[0].lat,+r[0].lon];map.setView(p,15);choose(p,r[0].display_name.split(',')[0])}
+  catch(e){alert('ค้นหาไม่ได้ เช็กอินเทอร์เน็ต')}};
 </script></body></html>
