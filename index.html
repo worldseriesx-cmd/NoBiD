@@ -64,7 +64,7 @@ const tell=m=>ask(m);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch(e){}};
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
 const map=L.map('map',{zoomControl:false}).setView([13.75,100.5],6);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:20,attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 let peer,stream,me='',pos=null,host=false,centered=false;
 const conns={},marks={},audios={};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
