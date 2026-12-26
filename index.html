@@ -43,7 +43,7 @@ const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let trip=read('trip');
 $('name').value=read('name')||'';
 
-function status(){$('info').textContent=peer?'ห้อง '+room+' · '+(Object.keys(conns).length+1)+' คน':''}
+function status(){$('info').textContent=peer?'ห้อง '+room+' · '+(Object.keys(conns).length+1)+' คน'+(!host&&joined&&!conns[PRE+room]?' · กำลังต่อใหม่':''):''}
 let room='';
 function mark(id,name,p){
   if(!marks[id]){const el=document.createElement('b');el.textContent=name;
@@ -52,22 +52,24 @@ function mark(id,name,p){
 const send=(m,c)=>(c?[c]:Object.values(conns)).forEach(x=>x.open&&x.send(m));
 function drop(id){delete conns[id];marks[id]?.remove();delete marks[id];audios[id]?.remove();delete audios[id];status()}
 function data(c){
-  c.on('open',()=>{conns[c.peer]=c;status();
+  c.on('open',()=>{const old=conns[c.peer];conns[c.peer]=c;if(old&&old!==c)old.close();
+    delete pending[c.peer];known.add(c.peer);joined=true;status();
     if(host)send({peers:Object.keys(conns).filter(i=>i!==c.peer)},c);
     send({history:msgs},c);if(pos)send({name:me,pos},c)});
   c.on('data',m=>{
-    if(m.peers)m.peers.forEach(connect);
+    if(m.peers)m.peers.forEach(id=>conns[id]||connect(id));
     if(m.pos)mark(c.peer,m.name,m.pos);
     if(m.chat&&merge(m.chat)&&$('chat').hidden){unread++;badge()}
     if(m.history)m.history.forEach(merge);
     if(m.dest)go(m.dest);
     if(m.trip==='start')start();
     if(m.trip==='end')end()});
-  c.on('close',()=>drop(c.peer))}
+  c.on('close',()=>{if(conns[c.peer]===c)drop(c.peer)})}
 function hear(call){call.on('stream',s=>{let a=audios[call.peer];
   if(!a){a=audios[call.peer]=new Audio();a.autoplay=true;document.body.append(a)}
   a.srcObject=s;a.play().catch(()=>{})})}
-function connect(id){data(peer.connect(id,{reliable:true}));hear(peer.call(id,stream))}
+let joined=false;const pending={},known=new Set();
+function connect(id){if(!peer||peer.disconnected||Date.now()-(pending[id]||0)<15000)return;pending[id]=Date.now();data(peer.connect(id,{reliable:true}));hear(peer.call(id,stream))}
 
 $('go').onclick=async()=>{
   me=$('name').value.trim();if(!me)return tell('ใส่ชื่อเล่นก่อน');
@@ -83,7 +85,7 @@ $('go').onclick=async()=>{
   peer.on('connection',data);
   peer.on('call',c=>{c.answer(stream);hear(c)});
   peer.on('disconnected',()=>setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000));
-  peer.on('error',e=>{if(e.type==='peer-unavailable')tell('ไม่พบห้องหรือเพื่อนหลุดไปแล้ว ลองปิดแอปแล้วเข้าใหม่');
+  peer.on('error',async e=>{if(e.type==='peer-unavailable'){if(!joined){await tell('ไม่พบห้องนี้ ตรวจรหัสแล้วลองใหม่');location.reload()}}
     else if(!$('join').hidden){tell('เชื่อมต่อไม่ได้: '+e.type);peer.destroy();peer=null;$('go').disabled=false}})};
 
 $('mic').onclick=()=>{const t=stream.getAudioTracks()[0];t.enabled=!t.enabled;
@@ -225,4 +227,16 @@ const BUILD=0;
 if(BUILD)fetch('https://api.github.com/repos/worldseriesx-cmd/NoBiD/releases/latest').then(r=>r.json()).then(async r=>{
   const n=Number(r.tag_name?.slice(1)),apk=r.assets?.find(a=>a.name==='NoBiD.apk');
   if(n>BUILD&&apk&&await ask('มีอัปเดตใหม่ โหลดแล้วกดติดตั้งได้เลย','อัปเดตเลย','ไว้ก่อน'))location.href=apk.browser_download_url}).catch(()=>{});
+
+const bad={};
+setInterval(()=>{if(!peer||peer.destroyed)return;
+  if(peer.disconnected){peer.reconnect();return}
+  for(const [id,c] of Object.entries(conns)){const st=c.peerConnection?.iceConnectionState;
+    if(st==='failed'||st==='closed'||st==='disconnected'){bad[id]=(bad[id]||0)+1;if(bad[id]>2){delete bad[id];drop(id);c.close()}}
+    else delete bad[id]}
+  if(!joined)return;
+  if(!host&&!conns[PRE+room])connect(PRE+room);
+  for(const id of known)if(id!==PRE+room&&!conns[id]&&peer.id>id)connect(id);
+  status()},5000);
+addEventListener('online',()=>peer?.disconnected&&!peer.destroyed&&peer.reconnect());
 </script></body></html>
