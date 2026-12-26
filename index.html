@@ -5,7 +5,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <link rel="stylesheet" href="style.css"></head><body>
-<header><span>NoBiD</span><span id="info"></span></header>
+<header><span>NoBiD</span><span id="info"></span><button id="leave" hidden>ออกจากห้อง</button></header>
 <main>
 <div id="map"></div>
 <div id="top">
@@ -17,9 +17,21 @@
 <input id="code" placeholder="รหัสห้อง (เว้นว่างเพื่อสร้างใหม่)" maxlength="6">
 <button id="go">เข้าห้อง</button></div>
 </main>
-<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">สรุปทริปล่าสุด</button></div>
+<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">สรุปทริปล่าสุด</button><button id="chatbtn">แชต</button></div>
+<div id="chat" hidden><header><span>แชตในห้อง</span><button id="closechat">ปิด</button></header>
+<div id="pins"></div><div id="msgs"></div>
+<div id="send"><input id="text" placeholder="พิมพ์ข้อความ" maxlength="500" enterkeyhint="send"><button id="sendbtn">ส่ง</button></div></div>
 <div id="sum" hidden></div>
 <script>
+function ask(msg,yes='ตกลง',no){return new Promise(done=>{
+  const d=document.createElement('dialog');
+  const el=(tag,cls,text,to=d)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;to.append(e);return e};
+  el('div','icon',no?'?':'!');el('p','',msg);const row=el('div','row','');
+  const close=v=>{d.close();d.remove();done(v)};
+  if(no)el('button','no',no,row).onclick=()=>close(false);
+  el('button','',yes,row).onclick=()=>close(true);
+  d.oncancel=()=>close(false);document.body.append(d);d.showModal()})}
+const tell=m=>ask(m);
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
 const map=L.map('map').setView([13.75,100.5],6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
@@ -41,10 +53,12 @@ function drop(id){delete conns[id];marks[id]?.remove();delete marks[id];audios[i
 function data(c){
   c.on('open',()=>{conns[c.peer]=c;status();
     if(host)send({peers:Object.keys(conns).filter(i=>i!==c.peer)},c);
-    if(pos)send({name:me,pos},c)});
+    send({history:msgs},c);if(pos)send({name:me,pos},c)});
   c.on('data',m=>{
     if(m.peers)m.peers.forEach(connect);
     if(m.pos)mark(c.peer,m.name,m.pos);
+    if(m.chat&&merge(m.chat)&&$('chat').hidden){unread++;badge()}
+    if(m.history)m.history.forEach(merge);
     if(m.dest)go(m.dest);
     if(m.trip==='start')start();
     if(m.trip==='end')end()});
@@ -55,21 +69,21 @@ function hear(call){call.on('stream',s=>{let a=audios[call.peer];
 function connect(id){data(peer.connect(id,{reliable:true}));hear(peer.call(id,stream))}
 
 $('go').onclick=async()=>{
-  me=$('name').value.trim();if(!me)return alert('ใส่ชื่อเล่นก่อน');
+  me=$('name').value.trim();if(!me)return tell('ใส่ชื่อเล่นก่อน');
   write('name',me);
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
-  catch(e){return alert('เปิดสิทธิ์ไมโครโฟนก่อน')}
+  catch(e){return tell('เปิดสิทธิ์ไมโครโฟนก่อน')}
   stream.getAudioTracks()[0].enabled=false;
   const typed=$('code').value.trim().toUpperCase();
   host=!typed;room=typed||Math.random().toString(36).slice(2,8).toUpperCase();
   $('go').disabled=true;
   peer=host?new Peer(PRE+room):new Peer();
-  peer.on('open',()=>{$('join').hidden=true;$('bar').hidden=false;$('find').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
+  peer.on('open',()=>{$('join').hidden=true;$('bar').hidden=false;$('leave').hidden=false;msgs=read('chat-'+room)||[];draw();$('find').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
   peer.on('connection',data);
   peer.on('call',c=>{c.answer(stream);hear(c)});
   peer.on('disconnected',()=>setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000));
-  peer.on('error',e=>{if(e.type==='peer-unavailable')alert('ไม่พบห้องหรือเพื่อนหลุดไปแล้ว ลองปิดแอปแล้วเข้าใหม่');
-    else if(!$('join').hidden){alert('เชื่อมต่อไม่ได้: '+e.type);peer.destroy();peer=null;$('go').disabled=false}})};
+  peer.on('error',e=>{if(e.type==='peer-unavailable')tell('ไม่พบห้องหรือเพื่อนหลุดไปแล้ว ลองปิดแอปแล้วเข้าใหม่');
+    else if(!$('join').hidden){tell('เชื่อมต่อไม่ได้: '+e.type);peer.destroy();peer=null;$('go').disabled=false}})};
 
 $('mic').onclick=()=>{const t=stream.getAudioTracks()[0];t.enabled=!t.enabled;
   $('mic').classList.toggle('on',t.enabled);$('mic').textContent=t.enabled?'ไมค์เปิดอยู่ แตะเพื่อปิด':'ไมค์ปิดอยู่ แตะเพื่อพูด'};
@@ -82,9 +96,9 @@ function fix(lat,lon,acc){if(acc>60)return;
   if(!centered){map.setView(pos,15);centered=true}
   send({name:me,pos});track();guide()}
 function gps(){const bg=window.Capacitor?.Plugins?.BackgroundGeolocation;
-  if(bg)bg.addWatcher({backgroundTitle:'NoBiD กำลังทำงาน',backgroundMessage:'กำลังแชร์ตำแหน่งกับเพื่อน',requestPermissions:true,stale:false,distanceFilter:5},
-    (l,e)=>{if(l)fix(l.latitude,l.longitude,l.accuracy);else if(e?.code==='NOT_AUTHORIZED')alert('เปิดสิทธิ์ตำแหน่งให้ NoBiD ก่อน')});
-  else navigator.geolocation.watchPosition(g=>fix(g.coords.latitude,g.coords.longitude,g.coords.accuracy),()=>alert('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
+  if(bg)watch=bg.addWatcher({backgroundTitle:'NoBiD กำลังทำงาน',backgroundMessage:'กำลังแชร์ตำแหน่งกับเพื่อน',requestPermissions:true,stale:false,distanceFilter:5},
+    (l,e)=>{if(l)fix(l.latitude,l.longitude,l.accuracy);else if(e?.code==='NOT_AUTHORIZED')tell('เปิดสิทธิ์ตำแหน่งให้ NoBiD ก่อน')});
+  else navigator.geolocation.watchPosition(g=>fix(g.coords.latitude,g.coords.longitude,g.coords.accuracy),()=>tell('เปิด GPS และสิทธิ์ตำแหน่งก่อน'),{enableHighAccuracy:true});
   setInterval(()=>pos&&send({name:me,pos}),10000);button()}
 function stopCheck(now){const a=trip.anchor;if(a&&now-a.t>=3e5)trip.stops.push({p:a.p,t:a.t,m:Math.round((now-a.t)/6e4)})}
 function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-1);
@@ -95,8 +109,8 @@ function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-
 function button(){$('trip').textContent=trip?'จบทริป':'เริ่มทริป'}
 function start(){if(trip)return;trip={t:Date.now(),path:[],stops:[],km:0,anchor:null};track();write('trip',trip);button()}
 function end(){if(!trip)return;stopCheck(Date.now());const done={...trip,end:Date.now()};trip=null;write('trip',null);write('last',done);button();summary(done)}
-$('trip').onclick=()=>{if(!trip){start();send({trip:'start'})}else if(confirm('จบทริปของทุกคนเลยไหม')){send({trip:'end'});end()}};
-$('last').onclick=()=>{const d=read('last');d?summary(d):alert('ยังไม่มีทริปที่จบ')};
+$('trip').onclick=async()=>{if(!trip){start();send({trip:'start'})}else if(await ask('จบทริปของทุกคนเลยไหม','จบทริป','ยังก่อน')){send({trip:'end'});end()}};
+$('last').onclick=()=>{const d=read('last');d?summary(d):tell('ยังไม่มีทริปที่จบ')};
 
 const time=t=>new Date(t).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
 let line;
@@ -158,12 +172,37 @@ function guide(){if(!dest||!pos)return;
   if(d<30){if(i<steps.length-1)i++;else stopNav()}}
 function stopNav(){dest=route=null;navLine?.remove();flag?.remove();$('nav').hidden=true;map.invalidateSize()}
 $('stopnav').onclick=stopNav;
-function choose(p,name){if(confirm('นำทางทุกคนไปที่ '+name+' ไหม')){const d={p,name};send({dest:d});go(d)}}
+async function choose(p,name){if(await ask('นำทางทุกคนไปที่ '+name+' ไหม','ไปกันเลย','ยกเลิก')){const d={p,name};send({dest:d});go(d)}}
 map.on('contextmenu',e=>peer&&choose([e.latlng.lat,e.latlng.lng],'จุดที่ปักไว้'));
 $('q').onkeydown=e=>e.key==='Enter'&&$('qgo').click();
 $('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
   try{const c=map.getCenter(),r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&viewbox='+[c.lng-.5,c.lat+.5,c.lng+.5,c.lat-.5]+'&q='+encodeURIComponent(q))).json();
-    if(!r[0])return alert('ไม่พบสถานที่ ลองพิมพ์ชื่อให้ละเอียดขึ้น หรือแตะแมพค้างไว้');
+    if(!r[0])return tell('ไม่พบสถานที่ ลองพิมพ์ชื่อให้ละเอียดขึ้น หรือแตะแมพค้างไว้');
     const p=[+r[0].lat,+r[0].lon];map.setView(p,15);choose(p,r[0].display_name.split(',')[0])}
-  catch(e){alert('ค้นหาไม่ได้ เช็กอินเทอร์เน็ต')}};
+  catch(e){tell('ค้นหาไม่ได้ เช็กอินเทอร์เน็ต')}};
+
+let msgs=[],unread=0,watch;
+const badge=()=>$('chatbtn').textContent=unread?'แชต (ใหม่ '+unread+')':'แชต';
+function merge(m){const old=msgs.find(x=>x.id===m.id);
+  if(old){if((m.pinT||0)>(old.pinT||0)){old.pin=m.pin;old.pinT=m.pinT;draw()}return false}
+  msgs.push(m);msgs.sort((a,b)=>a.t-b.t);msgs=msgs.filter((x,k)=>x.pin||k>=msgs.length-200);draw();return true}
+function el(tag,text,to){const e=document.createElement(tag);e.textContent=text;to.append(e);return e}
+function draw(){write('chat-'+room,msgs);$('msgs').textContent='';$('pins').textContent='';
+  for(const m of msgs){const box=el('div','',$('msgs'));box.className='msg'+(m.by===me?' mine':'');
+    el('small',m.by+' · '+time(m.t),box);el('span',m.text,box);
+    el('button',m.pin?'เลิกปักหมุด':'📌 ปักหมุด',box).onclick=()=>{m.pin=!m.pin;m.pinT=Date.now();send({history:[m]});draw()};
+    if(m.pin)el('div','📌 '+m.by+': '+m.text,$('pins'))}
+  $('msgs').scrollTop=$('msgs').scrollHeight}
+$('chatbtn').onclick=()=>{$('chat').hidden=false;unread=0;badge();$('msgs').scrollTop=$('msgs').scrollHeight};
+$('closechat').onclick=()=>$('chat').hidden=true;
+$('sendbtn').onclick=()=>{const text=$('text').value.trim();if(!text)return;
+  const m={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),by:me,t:Date.now(),text};
+  merge(m);send({chat:m});$('text').value=''};
+$('text').onkeydown=e=>e.key==='Enter'&&$('sendbtn').click();
+$('leave').onclick=async()=>{
+  const q=host?'คุณเป็นคนสร้างห้อง ถ้าออกแล้วคนใหม่จะเข้าห้องนี้ไม่ได้ ออกเลยไหม':'ออกจากห้องนี้ไหม';
+  if(!await ask(q,'ออกจากห้อง','อยู่ต่อ'))return;
+  if(trip){stopCheck(Date.now());write('last',{...trip,end:Date.now()});trip=null;write('trip',null)}
+  try{const bg=window.Capacitor?.Plugins?.BackgroundGeolocation;if(bg&&watch)await bg.removeWatcher({id:await watch})}catch(e){}
+  peer?.destroy();stream?.getTracks().forEach(t=>t.stop());location.reload()};
 </script></body></html>
