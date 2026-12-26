@@ -10,6 +10,7 @@
 <div id="map"></div>
 <div id="top">
 <button id="back" hidden>กลับ</button>
+<div id="toast" hidden></div>
 <div id="find" hidden><input id="q" placeholder="จะไปไหนดี" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
 <div id="nav" hidden><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิก</button></div>
 </div>
@@ -18,7 +19,7 @@
 <input id="code" placeholder="รหัสห้อง (เว้นว่างเพื่อสร้างใหม่)" maxlength="6">
 <button id="go">เข้าห้อง</button><button id="hist0">ประวัติทริป</button></div>
 </main>
-<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">ประวัติทริป</button><button id="chatbtn">แชต</button></div>
+<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">ประวัติทริป</button><button id="chatbtn">แชต</button><button id="sos">ขอจอด</button></div>
 <div id="chat" hidden><header><span>แชตในห้อง</span><button id="closechat">ปิด</button></header>
 <div id="pins"></div><div id="msgs"></div>
 <div id="send"><input id="text" placeholder="พิมพ์ข้อความ" maxlength="500" enterkeyhint="send"><button id="sendbtn">ส่ง</button></div></div>
@@ -58,7 +59,8 @@ function data(c){
     send({history:msgs},c);if(pos)send({name:me,pos},c)});
   c.on('data',m=>{
     if(m.peers)m.peers.forEach(id=>conns[id]||connect(id));
-    if(m.pos)mark(c.peer,m.name,m.pos);
+    if(m.pos){mark(c.peer,m.name,m.pos);apart(c.peer,m.name,m.pos)}
+    if(m.sos)alarm(m.sos);
     if(m.chat&&merge(m.chat)&&$('chat').hidden){unread++;badge()}
     if(m.history)m.history.forEach(merge);
     if(m.dest)go(m.dest);
@@ -239,4 +241,16 @@ setInterval(()=>{if(!peer||peer.destroyed)return;
   for(const id of known)if(id!==PRE+room&&!conns[id]&&peer.id>id)connect(id);
   status()},5000);
 addEventListener('online',()=>peer?.disconnected&&!peer.destroyed&&peer.reconnect());
+
+const far={};let toastTimer,sosAt=0;
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,8000)}
+function beep(){try{const a=new AudioContext();for(let k=0;k<3;k++){const o=a.createOscillator();o.frequency.value=880;o.connect(a.destination);o.start(a.currentTime+k*.4);o.stop(a.currentTime+k*.4+.25)}setTimeout(()=>a.close(),1600)}catch(e){}}
+function apart(id,name,p){if(!trip||!pos)return;const d=dist(pos,p);
+  if(d>1000&&!far[id]){far[id]=true;const t=name+' อยู่ห่างออกไป '+fmt(d);toast(t);beep();say(t)}
+  else if(d<700)far[id]=false}
+async function alarm(a){beep();const t=a.name+' ขอจอด';say(t);
+  if(await ask(t,a.pos?'ดูบนแมพ':'รับทราบ',a.pos?'รับทราบ':null)&&a.pos){$('chat').hidden=true;$('sum').hidden=true;map.setView(a.pos,17)}}
+$('sos').onclick=()=>{if(Date.now()-sosAt<10000)return toast('เพิ่งส่งไป รอสักครู่');
+  if(!Object.keys(conns).length)return toast('ยังไม่มีเพื่อนต่ออยู่');
+  sosAt=Date.now();send({sos:{name:me,pos}});toast('บอกเพื่อนแล้วว่าขอจอด')};
 </script></body></html>
