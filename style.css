@@ -277,3 +277,9 @@ dialog .no{background:var(--bg);color:var(--ink)}
 dialog .danger{background:var(--red)}
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ทำให้สีแมพ OSM อ่อนลง เข้ากับธีมแอป (หมุดยังสีเข้มเหมือนเดิม) */
+.leaflet-tile-pane{filter:saturate(.7) brightness(1.04) contrast(.95)}
+
+/* จัดข้อความใต้ปุ่มไมค์ให้อยู่ระดับเดียวกับปุ่มอื่น */
+#bar #mic{padding-bottom:10px}
