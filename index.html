@@ -13,7 +13,9 @@
 <div id="top">
 <button id="back" class="ic" hidden>กลับ</button>
 <div id="toast" class="ic" hidden></div>
-<div id="find" class="ic" hidden><input id="q" placeholder="จะไปไหนดี" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
+<div id="find" class="ic" hidden><input id="q" placeholder="ค้นหาสถานที่ เช่น โรงเรียน ปั๊ม" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
+<div id="results" hidden></div>
+<div id="quick"><button>ปั๊มน้ำมัน</button><button>เซเว่น</button><button>ร้านกาแฟ</button><button>ร้านอาหาร</button><button>ห้องน้ำ</button><button>ร้านซ่อมรถ</button><button>โรงพยาบาล</button><button>ที่พัก</button></div>
 <div id="nav" hidden><span id="arrow"></span><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิกนำทาง</button></div>
 </div>
 <div id="join">
@@ -64,7 +66,7 @@ const tell=m=>ask(m);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch(e){}};
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
 const map=L.map('map',{zoomControl:false}).setView([13.75,100.5],6);
-L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key=640a204f-60ee-48a4-9f0d-242842f867d9',{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
+L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png',{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
 let peer,stream,me='',pos=null,host=false,centered=false;
 const conns={},marks={},audios={};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
@@ -254,19 +256,48 @@ function stopNav(){dest=route=null;navLine?.remove();flag?.remove();$('nav').hid
 $('stopnav').onclick=stopNav;
 async function choose(p,name){if(await ask('นำทางทุกคนไปที่ '+name+' ไหม','ไปกันเลย','ยกเลิก')){const d={p,name};send({dest:d});go(d)}}
 map.on('contextmenu',e=>peer&&choose([e.latlng.lat,e.latlng.lng],'จุดที่ปักไว้'));
+
+const NEAR={'โรงเรียน':'["amenity"="school"]','มหาวิทยาลัย':'["amenity"~"university|college"]',
+  'โรงพยาบาล':'["amenity"~"hospital|clinic"]','คลินิก':'["amenity"="clinic"]','ร้านยา':'["amenity"="pharmacy"]',
+  'ปั๊ม':'["amenity"="fuel"]','ปั๊มน้ำมัน':'["amenity"="fuel"]','ร้านกาแฟ':'["amenity"="cafe"]','คาเฟ่':'["amenity"="cafe"]',
+  'ร้านอาหาร':'["amenity"~"restaurant|fast_food"]','เซเว่น':'["name"~"7-?eleven|เซเว่น",i]','ร้านสะดวกซื้อ':'["shop"="convenience"]',
+  'วัด':'["amenity"="place_of_worship"]','ตลาด':'["amenity"="marketplace"]','ห้องน้ำ':'["amenity"="toilets"]',
+  'atm':'["amenity"="atm"]','ตู้atm':'["amenity"="atm"]','ธนาคาร':'["amenity"="bank"]',
+  'อู่':'["shop"~"motorcycle|motorcycle_repair|car_repair"]','ร้านซ่อมรถ':'["shop"~"motorcycle|motorcycle_repair|car_repair"]',
+  'โรงแรม':'["tourism"~"hotel|guest_house|motel|hostel"]','ที่พัก':'["tourism"~"hotel|guest_house|motel|hostel|resort"]',
+  'จุดชมวิว':'["tourism"="viewpoint"]','ตำรวจ':'["amenity"="police"]','ที่จอดรถ':'["amenity"~"parking|motorcycle_parking"]'};
+async function nearby(tag,label,o){
+  const ql='[out:json][timeout:20];nwr'+tag+'(around:10000,'+o[0]+','+o[1]+');out center 60;';
+  const r=await(await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(ql))).json();
+  return r.elements.map(e=>{const t=e.tags||{};
+    return {p:e.lat!=null?[e.lat,e.lon]:[e.center.lat,e.center.lon],name:t['name:th']||t.name||label,
+      sub:[t['addr:street'],t['addr:subdistrict']||t['addr:district']].filter(Boolean).join(' ')}})}
+async function textSearch(q,o){
+  const r=await(await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({format:'json',limit:10,'accept-language':'th',countrycodes:'th',viewbox:[o[1]-.5,o[0]+.5,o[1]+.5,o[0]-.5].join(','),q}))).json();
+  return r.map(x=>{const a=x.display_name.split(',');return {p:[+x.lat,+x.lon],name:a[0],sub:a.slice(1,3).join(',')}})}
+
 $('q').onkeydown=e=>e.key==='Enter'&&$('qgo').click();
 $('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;$('q').blur();
-  try{const c=map.getCenter(),r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=th&viewbox='+[c.lng-.5,c.lat+.5,c.lng+.5,c.lat-.5]+'&q='+encodeURIComponent(q))).json();
-    if(!r[0])return tell('ไม่พบสถานที่ ลองพิมพ์ชื่อให้ละเอียดขึ้น หรือแตะแมพค้างไว้');
-    const p=[+r[0].lat,+r[0].lon];map.setView(p,15);choose(p,r[0].display_name.split(',')[0])}
-  catch(e){tell('ค้นหาไม่ได้ เช็กอินเทอร์เน็ต')}};
+  const o=pos||[map.getCenter().lat,map.getCenter().lng];
+  const key=q.toLowerCase().replace(/ใกล้ๆ|ใกล้ฉัน|ใกล้ที่สุด|แถวนี้|ใกล้|\s/g,''),tag=NEAR[key];
+  const box=$('results');box.hidden=false;box.textContent='';
+  el('div',tag?'กำลังหา'+key+'ใกล้ ๆ…':'กำลังค้นหา…',box).className='rmsg';
+  try{let list=tag?await nearby(tag,key,o):await textSearch(q,o);
+    list.forEach(x=>x.d=dist(o,x.p));if(tag)list.sort((a,b)=>a.d-b.d);list=list.slice(0,15);
+    box.textContent='';
+    if(!list.length){el('div','ไม่พบ "'+q+'" ลองพิมพ์ชื่อเต็ม หรือแตะแมพค้างไว้เพื่อปักจุดเอง',box).className='rmsg';return}
+    for(const x of list){const b=el('button','',box);el('b',x.name,b);el('small',fmt(x.d)+(x.sub?' · '+x.sub:''),b);
+      b.onclick=()=>{box.hidden=true;map.setView(x.p,16);choose(x.p,x.name)}}}
+  catch(e){box.textContent='';el('div','ค้นหาไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่',box).className='rmsg'}};
+$('quick').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value=b.textContent;$('qgo').click()}};
+$('q').oninput=()=>{if(!$('q').value.trim())$('results').hidden=true};
+map.on('click',()=>$('results').hidden=true);
 
 let msgs=[],unread=0,watch;
 function badge(){const b=$('chatbtn');if(unread)b.dataset.n=unread>99?'99+':unread;else delete b.dataset.n}
 function merge(m){const old=msgs.find(x=>x.id===m.id);
   if(old){if((m.pinT||0)>(old.pinT||0)){old.pin=m.pin;old.pinT=m.pinT;draw()}return false}
   msgs.push(m);msgs.sort((a,b)=>a.t-b.t);msgs=msgs.filter((x,k)=>x.pin||k>=msgs.length-200);draw();return true}
-function el(tag,text,to){const e=document.createElement(tag);e.textContent=text;to.append(e);return e}
 function draw(){write('chat-'+room,msgs);const box=$('msgs'),pins=$('pins');box.textContent='';pins.textContent='';
   for(const m of msgs){const mine=m.by===me,b=el('div','',box);b.className='msg'+(mine?' mine':'')+(m.pin?' pinned':'');
     b.style.setProperty('--c',color(m.by,mine));
