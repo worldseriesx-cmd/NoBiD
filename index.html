@@ -4,20 +4,21 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
-<link rel="stylesheet" href="style.css"></head><body>
+<link rel="stylesheet" href="style.css"></head><body class="lobby">
 <header><span>NoBiD</span><span id="info"></span><button id="leave" hidden>ออกจากห้อง</button></header>
 <main>
 <div id="map"></div>
 <div id="top">
+<button id="back" hidden>กลับ</button>
 <div id="find" hidden><input id="q" placeholder="จะไปไหนดี" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
 <div id="nav" hidden><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิก</button></div>
 </div>
 <div id="join">
 <input id="name" placeholder="ชื่อเล่น" maxlength="20">
 <input id="code" placeholder="รหัสห้อง (เว้นว่างเพื่อสร้างใหม่)" maxlength="6">
-<button id="go">เข้าห้อง</button></div>
+<button id="go">เข้าห้อง</button><button id="hist0">ประวัติทริป</button></div>
 </main>
-<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">สรุปทริปล่าสุด</button><button id="chatbtn">แชต</button></div>
+<div id="bar" hidden><button id="mic">ไมค์ปิดอยู่ แตะเพื่อพูด</button><button id="trip">เริ่มทริป</button><button id="last">ประวัติทริป</button><button id="chatbtn">แชต</button></div>
 <div id="chat" hidden><header><span>แชตในห้อง</span><button id="closechat">ปิด</button></header>
 <div id="pins"></div><div id="msgs"></div>
 <div id="send"><input id="text" placeholder="พิมพ์ข้อความ" maxlength="500" enterkeyhint="send"><button id="sendbtn">ส่ง</button></div></div>
@@ -78,7 +79,7 @@ $('go').onclick=async()=>{
   host=!typed;room=typed||Math.random().toString(36).slice(2,8).toUpperCase();
   $('go').disabled=true;
   peer=host?new Peer(PRE+room):new Peer();
-  peer.on('open',()=>{$('join').hidden=true;$('bar').hidden=false;$('leave').hidden=false;msgs=read('chat-'+room)||[];draw();$('find').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
+  peer.on('open',()=>{$('join').hidden=true;document.body.classList.remove('lobby');$('bar').hidden=false;$('leave').hidden=false;msgs=read('chat-'+room)||[];draw();$('find').hidden=false;map.invalidateSize();status();if(!host)connect(PRE+room);gps();awake()});
   peer.on('connection',data);
   peer.on('call',c=>{c.answer(stream);hear(c)});
   peer.on('disconnected',()=>setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000));
@@ -108,9 +109,19 @@ function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-
   write('trip',trip)}
 function button(){$('trip').textContent=trip?'จบทริป':'เริ่มทริป'}
 function start(){if(trip)return;trip={t:Date.now(),path:[],stops:[],km:0,anchor:null};track();write('trip',trip);button()}
-function end(){if(!trip)return;stopCheck(Date.now());const done={...trip,end:Date.now()};trip=null;write('trip',null);write('last',done);button();summary(done)}
+function end(){if(!trip)return;stopCheck(Date.now());const done={...trip,end:Date.now()};trip=null;write('trip',null);saveTrip(done);button();summary(done)}
 $('trip').onclick=async()=>{if(!trip){start();send({trip:'start'})}else if(await ask('จบทริปของทุกคนเลยไหม','จบทริป','ยังก่อน')){send({trip:'end'});end()}};
-$('last').onclick=()=>{const d=read('last');d?summary(d):tell('ยังไม่มีทริปที่จบ')};
+const trips=()=>read('trips')||(read('last')?[read('last')]:[]);
+function store(list){list=list.slice(0,30);
+  for(;;){try{localStorage.setItem('trips',JSON.stringify(list));return}catch(e){if(list.length<2)return;list.pop()}}}
+const saveTrip=d=>store([d,...trips().filter(x=>x.t!==d.t)].sort((a,b)=>b.t-a.t));
+function history_(){$('sum').textContent='';$('sum').hidden=false;add('h2','ประวัติทริป');
+  const list=trips();if(!list.length)add('p','ยังไม่มีทริปที่จบ');
+  for(const d of list){const item=add('button',new Date(d.t).toLocaleDateString('th-TH',{dateStyle:'medium'})+' '+time(d.t)+' · '+d.km.toFixed(1)+' กม. · แวะ '+d.stops.length+' จุด');
+    item.className='item';item.onclick=()=>summary(d)}
+  add('button','ปิด').onclick=()=>$('sum').hidden=true}
+$('last').onclick=$('hist0').onclick=history_;
+$('back').onclick=()=>{$('back').hidden=true;line?.remove();if(!peer){document.body.classList.add('lobby');$('join').hidden=false}history_()};
 
 const time=t=>new Date(t).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
 let line;
@@ -120,7 +131,11 @@ async function summary(d){
   add('h2','สรุปทริป '+new Date(d.t).toLocaleDateString('th-TH'));
   add('p',time(d.t)+' ถึง '+time(d.end)+' ระยะทาง '+d.km.toFixed(1)+' กม. แวะ '+d.stops.length+' จุด');
   const ol=add('ol','');
+  add('button','กลับไปประวัติ').onclick=history_;
+  const rm=add('button','ลบทริปนี้');rm.className='del';
+  rm.onclick=async()=>{if(await ask('ลบทริปนี้เลยไหม','ลบ','ยกเลิก')){store(trips().filter(x=>x.t!==d.t));write('last',null);history_()}};
   add('button','ดูเส้นทางบนแมพ').onclick=()=>{$('sum').hidden=true;line?.remove();
+    $('back').hidden=false;if(!peer){document.body.classList.remove('lobby');$('join').hidden=true}map.invalidateSize();
     if(d.path.length){line=L.polyline(d.path,{color:'#0f5c46',weight:5}).addTo(map);map.fitBounds(line.getBounds())}};
   for(const s of d.stops){
     const li=document.createElement('li');ol.append(li);
@@ -130,7 +145,7 @@ async function summary(d){
       s.name=(await r.json()).display_name}catch(e){}
     if(s.name)text(s.name);
     await new Promise(r=>setTimeout(r,1100))}
-  write('last',d)}
+  if(trips().some(x=>x.t===d.t))saveTrip(d)}
 
 let dest,route,steps=[],i=0,said={},last=0,navLine,flag;
 const say=t=>window.Capacitor?.Plugins?.TextToSpeech?.speak({text:t,lang:'th-TH'}).catch(()=>{});
@@ -202,7 +217,7 @@ $('text').onkeydown=e=>e.key==='Enter'&&$('sendbtn').click();
 $('leave').onclick=async()=>{
   const q=host?'คุณเป็นคนสร้างห้อง ถ้าออกแล้วคนใหม่จะเข้าห้องนี้ไม่ได้ ออกเลยไหม':'ออกจากห้องนี้ไหม';
   if(!await ask(q,'ออกจากห้อง','อยู่ต่อ'))return;
-  if(trip){stopCheck(Date.now());write('last',{...trip,end:Date.now()});trip=null;write('trip',null)}
+  if(trip){stopCheck(Date.now());saveTrip({...trip,end:Date.now()});trip=null;write('trip',null)}
   try{const bg=window.Capacitor?.Plugins?.BackgroundGeolocation;if(bg&&watch)await bg.removeWatcher({id:await watch})}catch(e){}
   peer?.destroy();stream?.getTracks().forEach(t=>t.stop());location.reload()};
 </script></body></html>
