@@ -220,4 +220,9 @@ $('leave').onclick=async()=>{
   if(trip){stopCheck(Date.now());saveTrip({...trip,end:Date.now()});trip=null;write('trip',null)}
   try{const bg=window.Capacitor?.Plugins?.BackgroundGeolocation;if(bg&&watch)await bg.removeWatcher({id:await watch})}catch(e){}
   peer?.destroy();stream?.getTracks().forEach(t=>t.stop());location.reload()};
+
+const BUILD=0;
+if(BUILD)fetch('https://api.github.com/repos/worldseriesx-cmd/NoBiD/releases/latest').then(r=>r.json()).then(async r=>{
+  const n=Number(r.tag_name?.slice(1)),apk=r.assets?.find(a=>a.name==='NoBiD.apk');
+  if(n>BUILD&&apk&&await ask('มีอัปเดตใหม่ โหลดแล้วกดติดตั้งได้เลย','อัปเดตเลย','ไว้ก่อน'))location.href=apk.browser_download_url}).catch(()=>{});
 </script></body></html>
