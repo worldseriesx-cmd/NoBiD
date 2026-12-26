@@ -64,7 +64,7 @@ const tell=m=>ask(m);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch(e){}};
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
 const map=L.map('map',{zoomControl:false}).setView([13.75,100.5],6);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key=640a204f-60ee-48a4-9f0d-242842f867d9',{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
 let peer,stream,me='',pos=null,host=false,centered=false;
 const conns={},marks={},audios={};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
