@@ -77,3 +77,15 @@ body.lobby #sum{bottom:calc(64px + env(safe-area-inset-bottom))}
 .card{background:var(--soft);border-radius:16px;padding:14px;margin-top:12px;overflow-wrap:anywhere}
 .card p{opacity:.75;margin-bottom:8px}
 .card button{margin:4px 6px 0 0;padding:8px 14px;font-size:.9rem}
+/* ตามสเปก UI */
+.brand{text-align:center;color:#fff;margin-bottom:6px}
+.brand b{display:block;font-size:2.8rem;line-height:1.2}
+.hint{color:#fff;font-size:.85rem;margin:-4px 4px 0;opacity:.85}
+#next button{display:block;margin-top:8px;padding:8px 14px;font-size:.9rem}
+#info{white-space:pre-line;text-align:right;line-height:1.4}
+body.lobby header{display:none}
+#mic::before{content:"🔇 "}
+#mic.on::before{content:"🎙️ "}
+#arrow{font-size:3rem;line-height:1;margin-right:12px}
+#nav>div:nth-child(2){flex:1}
+.empty{text-align:center;opacity:.7;padding:24px 8px}
