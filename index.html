@@ -1,6 +1,6 @@
 <!doctype html><html lang="th"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>NoBiD</title>
-<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
@@ -35,10 +35,12 @@
 function ask(msg,yes='ตกลง',no){return new Promise(done=>{
   const d=document.createElement('dialog');
   const el=(tag,cls,text,to=d)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;to.append(e);return e};
-  el('div','icon',no?'?':'!');el('p','',msg);const row=el('div','row','');
+  const sos=/ขอจอด/.test(msg),risky=/^(ลบ|จบทริป|ออกจากห้อง)$/.test(yes);
+  if(sos)d.className='sos';
+  el('div','icon',sos||!no?'!':'?');el('p','',msg);const row=el('div','row','');
   const close=v=>{d.close();d.remove();done(v)};
   if(no)el('button','no',no,row).onclick=()=>close(false);
-  el('button','',yes,row).onclick=()=>close(true);
+  el('button',risky?'danger':'',yes,row).onclick=()=>close(true);
   d.oncancel=()=>close(false);document.body.append(d);d.showModal()})}
 const tell=m=>ask(m);
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
@@ -51,7 +53,10 @@ const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let trip=read('trip');
 $('name').value=read('name')||'';
 
-function status(){$('info').textContent=peer?'ห้อง '+room+' · '+(Object.keys(conns).length+1)+' คน\n'+(!host&&joined&&!conns[PRE+room]?'กำลังต่อใหม่':Object.keys(conns).length?'เชื่อมต่อแล้ว':'รอเพื่อน'):''}
+function status(){const i=$('info');i.textContent='';if(!peer)return;
+  const n=Object.keys(conns).length,s=!host&&joined&&!conns[PRE+room]?'retry':n?'ok':'wait';
+  i.dataset.s=s;el('b',room,i);
+  el('small',(n+1)+' คน · '+{retry:'กำลังต่อใหม่',ok:'เชื่อมต่อแล้ว',wait:'รอเพื่อน'}[s],i)}
 let room='';
 function mark(id,name,p){
   if(!marks[id]){const el=document.createElement('b');el.textContent=name;
@@ -118,7 +123,7 @@ function track(){if(!trip||!pos)return;const now=Date.now(),lastP=trip.path.at(-
   if(!trip.anchor)trip.anchor={p:pos,t:now};
   else if(dist(trip.anchor.p,pos)>80){stopCheck(now);trip.anchor={p:pos,t:now}}
   write('trip',trip)}
-function button(){$('trip').textContent=trip?'จบทริป':'เริ่มทริป'}
+function button(){$('trip').textContent=trip?'จบทริป':'เริ่มทริป';$('trip').classList.toggle('on',!!trip)}
 function start(){if(trip)return;trip={name:planName||'ทริป',t:Date.now(),path:[],stops:[],km:0,anchor:null};track();write('trip',trip);button()}
 function end(){if(!trip)return;stopCheck(Date.now());const done={...trip,end:Date.now()};trip=null;write('trip',null);saveTrip(done);button();summary(done)}
 $('trip').onclick=async()=>{if(!trip){start();send({trip:'start'})}else if(await ask('ต้องการจบทริปของทุกคนหรือไม่?','จบทริป','ยกเลิก')){send({trip:'end'});end()}};
@@ -127,10 +132,14 @@ function store(list){list=list.slice(0,30);
   for(;;){try{localStorage.setItem('trips',JSON.stringify(list));return}catch(e){if(list.length<2)return;list.pop()}}}
 const saveTrip=d=>store([d,...trips().filter(x=>x.t!==d.t)].sort((a,b)=>b.t-a.t));
 function history_(){$('sum').textContent='';$('sum').hidden=false;add('h2','ประวัติทริป');
-  const list=trips();if(!list.length){add('p','ทริปที่จบแล้วจะแสดงที่นี่').className='empty';if(!peer)add('button','กลับหน้าหลัก').onclick=()=>tab(0)}
-  for(const d of list){const item=add('button',(d.name||'ทริป')+' · '+new Date(d.t).toLocaleDateString('th-TH',{dateStyle:'medium'})+' '+time(d.t)+' · '+d.km.toFixed(1)+' กม. · แวะ '+d.stops.length+' จุด');
-    item.className='item';item.onclick=()=>summary(d)}
-  if(peer)add('button','ปิด').onclick=()=>$('sum').hidden=true}
+  const list=trips();
+  if(list.length)add('small','ทั้งหมด '+list.length+' ทริป').className='date';
+  else{add('p','ทริปที่จบแล้วจะแสดงที่นี่').className='empty';if(!peer)add('button','กลับหน้าหลัก').onclick=()=>tab(0)}
+  for(const d of list){const item=add('button','');item.className='item';item.onclick=()=>summary(d);
+    el('b',d.name||'ทริป',item);
+    el('small',new Date(d.t).toLocaleDateString('th-TH',{dateStyle:'medium'})+' · '+time(d.t),item);
+    el('span',d.km.toFixed(1)+' กม.',item);el('span','แวะ '+d.stops.length+' จุด',item)}
+  if(peer){const c=add('button','ปิด');c.className='ghost';c.onclick=()=>$('sum').hidden=true}}
 $('last').onclick=history_;
 $('back').onclick=()=>{$('back').hidden=true;line?.remove();if(!peer){document.body.classList.add('lobby');$('join').hidden=false}history_()};
 
@@ -139,15 +148,19 @@ let line;
 function add(tag,text){const e=document.createElement(tag);e.textContent=text;$('sum').append(e);return e}
 async function summary(d){
   $('sum').textContent='';$('sum').hidden=false;
-  add('h2',(d.name||'ทริป')+' · '+new Date(d.t).toLocaleDateString('th-TH'));
-  add('p',time(d.t)+' ถึง '+time(d.end)+' ระยะทาง '+d.km.toFixed(1)+' กม. แวะ '+d.stops.length+' จุด');
+  add('h2',d.name||'ทริป');
+  add('small',new Date(d.t).toLocaleDateString('th-TH',{dateStyle:'full'})).className='date';
+  const k=add('div','');k.className='stats';
+  for(const [v,l] of [[time(d.t)+'–'+time(d.end),'เวลา'],[d.km.toFixed(1)+' กม.','ระยะทาง'],[d.stops.length+' จุด','จุดแวะ']]){
+    const s=el('div','',k);el('b',v,s);el('small',l,s)}
+  add('h3','จุดแวะ');
   const ol=add('ol','');
-  add('button','กลับไปประวัติ').onclick=history_;
-  const rm=add('button','ลบทริปนี้');rm.className='del';
-  rm.onclick=async()=>{if(await ask('ลบทริปนี้เลยไหม','ลบ','ยกเลิก')){store(trips().filter(x=>x.t!==d.t));write('last',null);history_()}};
   add('button','ดูเส้นทางบนแมพ').onclick=()=>{$('sum').hidden=true;line?.remove();
     $('back').hidden=false;if(!peer){document.body.classList.remove('lobby');$('join').hidden=true}map.invalidateSize();
-    if(d.path.length){line=L.polyline(d.path,{color:'#0f5c46',weight:5}).addTo(map);map.fitBounds(line.getBounds())}};
+    if(d.path.length){line=L.polyline(d.path,{color:'#0b6b4f',weight:5}).addTo(map);map.fitBounds(line.getBounds())}};
+  const rm=add('button','ลบทริปนี้');rm.className='del';
+  rm.onclick=async()=>{if(await ask('ลบทริปนี้เลยไหม','ลบ','ยกเลิก')){store(trips().filter(x=>x.t!==d.t));write('last',null);history_()}};
+  const bk=add('button','กลับไปประวัติ');bk.className='ghost';bk.onclick=history_;
   for(const s of d.stops){
     const li=document.createElement('li');ol.append(li);
     const text=n=>li.textContent=time(s.t)+' แวะ '+s.m+' นาที ที่ '+n;
@@ -209,7 +222,7 @@ $('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
   catch(e){tell('ค้นหาไม่ได้ เช็กอินเทอร์เน็ต')}};
 
 let msgs=[],unread=0,watch;
-const badge=()=>$('chatbtn').textContent=unread?'แชต (ใหม่ '+unread+')':'แชต';
+function badge(){const b=$('chatbtn');if(unread)b.dataset.n=unread>99?'99+':unread;else delete b.dataset.n}
 function merge(m){const old=msgs.find(x=>x.id===m.id);
   if(old){if((m.pinT||0)>(old.pinT||0)){old.pin=m.pin;old.pinT=m.pinT;draw()}return false}
   msgs.push(m);msgs.sort((a,b)=>a.t-b.t);msgs=msgs.filter((x,k)=>x.pin||k>=msgs.length-200);draw();return true}
