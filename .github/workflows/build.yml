@@ -1,5 +1,10 @@
 name: Build NoBiD APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
+concurrency:
+  group: apk
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -67,8 +72,25 @@ jobs:
           }
           EOF
           sed -i 's#</application>#<service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback"/></application>#' android/app/src/main/AndroidManifest.xml
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - name: Sign and build
+        env:
+          KEY: ${{ secrets.KEYSTORE_B64 }}
+          N: ${{ github.run_number }}
+        run: |
+          test -n "$KEY" || { echo "Missing secret KEYSTORE_B64"; exit 1; }
+          export ANDROID_USER_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_USER_HOME"
+          echo "$KEY" | base64 -d > "$ANDROID_USER_HOME/debug.keystore"
+          sed -i "s/const BUILD=0;/const BUILD=$N;/" www/index.html
+          npx cap copy android
+          sed -i "s/versionCode 1$/versionCode $N/; s/versionName \"1.0\"/versionName \"1.$N\"/" android/app/build.gradle
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../NoBiD.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ github.run_number }}" NoBiD.apk --title "NoBiD ${{ github.run_number }}" --notes "NoBiD" --latest
       - uses: actions/upload-artifact@v4
         with:
           name: NoBiD-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: NoBiD.apk
