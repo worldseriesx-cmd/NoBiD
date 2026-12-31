@@ -1,6 +1,6 @@
 <!doctype html><html lang="th"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b6b4f"><title>NoBiD</title>
+<meta name="theme-color" content="#eef6f2"><title>NoBiD</title>
 <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -13,7 +13,7 @@
 <div id="top">
 <button id="back" class="ic" hidden>กลับ</button>
 <div id="toast" class="ic" hidden></div>
-<div id="find" class="ic" hidden><input id="q" placeholder="ค้นหาสถานที่ หรือกดเลือกด้านล่าง" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
+<div id="find" class="ic" hidden><input id="q" placeholder="ค้นหาสถานที่" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
 <div id="quick" hidden><button>ปั๊มน้ำมัน</button><button>เซเว่น</button><button>ร้านกาแฟ</button><button>ร้านอาหาร</button><button>ห้องน้ำ</button><button>ร้านซ่อมรถ</button><button>โรงพยาบาล</button><button>ที่พัก</button></div>
 <div id="results" hidden></div>
 <div id="nav" hidden><span id="arrow"></span><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิกนำทาง</button></div>
@@ -52,7 +52,7 @@
 <div class="row"><button id="pcancel" class="ghost">ยกเลิก</button><button id="padd">บันทึกแผน</button></div></div></div>
 <nav id="tabs"><button id="t0" class="ic on">หน้าหลัก</button><button id="t1" class="ic">วางแผน</button><button id="t2" class="ic">ประวัติ</button></nav>
 <script>
-const STADIA_KEY=''; // <--- ใส่ API Key ของ Stadia ตรงนี้ระหว่างเครื่องหมายคำพูด
+const STADIA_KEY=''; // <--- ใส่ API Key ของ Stadia ระหว่างเครื่องหมายคำพูด (เว้นว่าง = ใช้แมพ OSM)
 
 function ask(msg,yes='ตกลง',no){return new Promise(done=>{
   const d=document.createElement('dialog');
@@ -68,7 +68,8 @@ const tell=m=>ask(m);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch(e){}};
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
 const map=L.map('map',{zoomControl:false}).setView([13.75,100.5],6);
-L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key='+STADIA_KEY,{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
+if(STADIA_KEY)L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key='+STADIA_KEY,{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
+else L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 let peer,stream,me='',pos=null,host=false,centered=false;
 const conns={},marks={},audios={};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
@@ -275,11 +276,13 @@ async function nearby(tag,label,o){
     return {p:e.lat!=null?[e.lat,e.lon]:[e.center.lat,e.center.lon],name:t['name:th']||t.name||label,
       sub:[t['addr:street'],t['addr:subdistrict']||t['addr:district']].filter(Boolean).join(' ')}})}
 async function textSearch(q,o){
+  if(STADIA_KEY)try{const r=await(await fetch('https://api.stadiamaps.com/geocoding/v1/search?'+new URLSearchParams({text:q,'focus.point.lat':o[0],'focus.point.lon':o[1],'boundary.country':'TH',lang:'th',size:10,api_key:STADIA_KEY}))).json();
+    if(r.features?.length)return r.features.map(f=>({p:[f.geometry.coordinates[1],f.geometry.coordinates[0]],name:f.properties.name,sub:f.properties.label}))}catch(e){}
   const r=await(await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({format:'json',limit:10,'accept-language':'th',countrycodes:'th',viewbox:[o[1]-.5,o[0]+.5,o[1]+.5,o[0]-.5].join(','),q}))).json();
   return r.map(x=>{const a=x.display_name.split(',');return {p:[+x.lat,+x.lon],name:a[0],sub:a.slice(1,3).join(',')}})}
 
 $('q').onkeydown=e=>e.key==='Enter'&&$('qgo').click();
-$('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;$('q').blur();
+$('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;$('q').blur();$('quick').hidden=true;
   const o=pos||[map.getCenter().lat,map.getCenter().lng];
   const key=q.toLowerCase().replace(/ใกล้ๆ|ใกล้ฉัน|ใกล้ที่สุด|แถวนี้|ใกล้|\s/g,''),tag=NEAR[key];
   const box=$('results');box.hidden=false;box.textContent='';
@@ -289,18 +292,18 @@ $('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;$('q').blur(
     box.textContent='';
     if(!list.length){el('div','ไม่พบ "'+q+'" ลองพิมพ์ชื่อเต็ม หรือแตะแมพค้างไว้เพื่อปักจุดเอง',box).className='rmsg';return}
     for(const x of list){const b=el('button','',box);el('b',x.name,b);el('small',fmt(x.d)+(x.sub?' · '+x.sub:''),b);
-      b.onclick=()=>{box.hidden=true;$('quick').hidden=true;map.setView(x.p,16);choose(x.p,x.name)}}}
+      b.onclick=()=>{box.hidden=true;map.setView(x.p,16);choose(x.p,x.name)}}}
   catch(e){box.textContent='';el('div','ค้นหาไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่',box).className='rmsg'}};
-
 $('q').onfocus=()=>{$('quick').hidden=false};
 document.addEventListener('click',e=>{if(!e.target.closest('#find,#quick,#results')){$('quick').hidden=true;$('results').hidden=true}});
-$('quick').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value=b.textContent;$('quick').hidden=true;$('qgo').click()}};
+$('quick').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value=b.textContent;$('qgo').click()}};
 
 let msgs=[],unread=0,watch;
 function badge(){const b=$('chatbtn');if(unread)b.dataset.n=unread>99?'99+':unread;else delete b.dataset.n}
 function merge(m){const old=msgs.find(x=>x.id===m.id);
   if(old){if((m.pinT||0)>(old.pinT||0)){old.pin=m.pin;old.pinT=m.pinT;draw()}return false}
   msgs.push(m);msgs.sort((a,b)=>a.t-b.t);msgs=msgs.filter((x,k)=>x.pin||k>=msgs.length-200);draw();return true}
+function el(tag,text,to){const e=document.createElement(tag);e.textContent=text;to.append(e);return e}
 function draw(){write('chat-'+room,msgs);const box=$('msgs'),pins=$('pins');box.textContent='';pins.textContent='';
   for(const m of msgs){const mine=m.by===me,b=el('div','',box);b.className='msg'+(mine?' mine':'')+(m.pin?' pinned':'');
     b.style.setProperty('--c',color(m.by,mine));
@@ -395,7 +398,7 @@ function drawPlans(){const list=plans(),box=$('plans');box.textContent='';
     const b3=el('button','ลบ',a);b3.className='ic trash del';
     b3.onclick=async()=>{if(await ask('ลบแผนนี้ไหม','ลบ','ยกเลิก')){write('plans',plans().filter(x=>x.id!==p.id));drawPlans()}}})}
 $('padd').onclick=()=>{const name=$('pname').value.trim();if(!name)return tell('ตั้งชื่อทริปก่อน');
-  write('plans',[...plans(),{id:Date.now(),name,date:$('pdate').value,dest:$('pdest').value.trim(),note:$('pnote'].value.trim()}].sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')));
+  write('plans',[...plans(),{id:Date.now(),name,date:$('pdate').value,dest:$('pdest').value.trim(),note:$('pnote').value.trim()}].sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')));
   for(const k of ['pname','pdate','pdest','pnote'])$(k).value='';closeSheet();drawPlans()};
 drawPlans();
 $('code').oninput=()=>$('go').textContent=$('code').value.trim()?'เข้าห้อง':'สร้างห้องและเข้า';
