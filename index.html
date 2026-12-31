@@ -402,4 +402,20 @@ $('padd').onclick=()=>{const name=$('pname').value.trim();if(!name)return tell('
   for(const k of ['pname','pdate','pdest','pnote'])$(k).value='';closeSheet();drawPlans()};
 drawPlans();
 $('code').oninput=()=>$('go').textContent=$('code').value.trim()?'เข้าห้อง':'สร้างห้องและเข้า';
+ // ===== โหมดสว่าง / มืด / อัตโนมัติ =====
+(()=>{const mq=matchMedia('(prefers-color-scheme: dark)'),meta=document.querySelector('meta[name=theme-color]');
+  const NAME={auto:'อัตโนมัติ',light:'สว่าง',dark:'มืด'},NEXT={auto:'light',light:'dark',dark:'auto'};
+  let mode=read('theme')||'auto';
+  const b=document.createElement('button');b.id='theme';b.className='ic';
+  function apply(){const dark=mode==='dark'||(mode==='auto'&&mq.matches);
+    document.documentElement.dataset.theme=dark?'dark':'light';
+    meta?.setAttribute('content',dark?'#0b1411':'#eef6f2');
+    b.dataset.mode=mode;b.textContent=NAME[mode];b.setAttribute('aria-label','ธีม: '+NAME[mode])}
+  b.onclick=e=>{e.stopPropagation();mode=NEXT[mode];write('theme',mode);apply();buzz(15);
+    if(peer)toast('ธีม: '+NAME[mode],'ok')};
+  mq.addEventListener?.('change',()=>mode==='auto'&&apply());
+  const place=()=>{if(document.body.classList.contains('inroom'))document.querySelector('body>header').insertBefore(b,$('leave'));
+    else document.querySelector('.brand').append(b)};
+  new MutationObserver(place).observe(document.body,{attributes:true,attributeFilter:['class']});
+  place();apply()})();
 </script></body></html>
