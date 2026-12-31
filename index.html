@@ -13,9 +13,9 @@
 <div id="top">
 <button id="back" class="ic" hidden>กลับ</button>
 <div id="toast" class="ic" hidden></div>
-<div id="find" class="ic" hidden><input id="q" placeholder="ค้นหาสถานที่ เช่น โรงเรียน ปั๊ม" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
+<div id="find" class="ic" hidden><input id="q" placeholder="ค้นหาสถานที่ หรือกดเลือกด้านล่าง" enterkeyhint="search"><button id="qgo">ค้นหา</button></div>
+<div id="quick" hidden><button>ปั๊มน้ำมัน</button><button>เซเว่น</button><button>ร้านกาแฟ</button><button>ร้านอาหาร</button><button>ห้องน้ำ</button><button>ร้านซ่อมรถ</button><button>โรงพยาบาล</button><button>ที่พัก</button></div>
 <div id="results" hidden></div>
-<div id="quick"><button>ปั๊มน้ำมัน</button><button>เซเว่น</button><button>ร้านกาแฟ</button><button>ร้านอาหาร</button><button>ห้องน้ำ</button><button>ร้านซ่อมรถ</button><button>โรงพยาบาล</button><button>ที่พัก</button></div>
 <div id="nav" hidden><span id="arrow"></span><div><b id="turn"></b><div id="eta"></div></div><button id="stopnav">เลิกนำทาง</button></div>
 </div>
 <div id="join">
@@ -52,6 +52,8 @@
 <div class="row"><button id="pcancel" class="ghost">ยกเลิก</button><button id="padd">บันทึกแผน</button></div></div></div>
 <nav id="tabs"><button id="t0" class="ic on">หน้าหลัก</button><button id="t1" class="ic">วางแผน</button><button id="t2" class="ic">ประวัติ</button></nav>
 <script>
+const STADIA_KEY=''; // <--- ใส่ API Key ของ Stadia ตรงนี้ระหว่างเครื่องหมายคำพูด
+
 function ask(msg,yes='ตกลง',no){return new Promise(done=>{
   const d=document.createElement('dialog');
   const mk=(tag,cls,text,to=d)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;to.append(e);return e};
@@ -66,7 +68,7 @@ const tell=m=>ask(m);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch(e){}};
 const $=id=>document.getElementById(id), PRE='nobid-v1-';
 const map=L.map('map',{zoomControl:false}).setView([13.75,100.5],6);
-L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png',{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
+L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key='+STADIA_KEY,{maxZoom:20,attribution:'© Stadia Maps © OpenMapTiles © OpenStreetMap'}).addTo(map);
 let peer,stream,me='',pos=null,host=false,centered=false;
 const conns={},marks={},audios={};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
@@ -287,11 +289,12 @@ $('qgo').onclick=async()=>{const q=$('q').value.trim();if(!q)return;$('q').blur(
     box.textContent='';
     if(!list.length){el('div','ไม่พบ "'+q+'" ลองพิมพ์ชื่อเต็ม หรือแตะแมพค้างไว้เพื่อปักจุดเอง',box).className='rmsg';return}
     for(const x of list){const b=el('button','',box);el('b',x.name,b);el('small',fmt(x.d)+(x.sub?' · '+x.sub:''),b);
-      b.onclick=()=>{box.hidden=true;map.setView(x.p,16);choose(x.p,x.name)}}}
+      b.onclick=()=>{box.hidden=true;$('quick').hidden=true;map.setView(x.p,16);choose(x.p,x.name)}}}
   catch(e){box.textContent='';el('div','ค้นหาไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่',box).className='rmsg'}};
-$('quick').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value=b.textContent;$('qgo').click()}};
-$('q').oninput=()=>{if(!$('q').value.trim())$('results').hidden=true};
-map.on('click',()=>$('results').hidden=true);
+
+$('q').onfocus=()=>{$('quick').hidden=false};
+document.addEventListener('click',e=>{if(!e.target.closest('#find,#quick,#results')){$('quick').hidden=true;$('results').hidden=true}});
+$('quick').onclick=e=>{const b=e.target.closest('button');if(b){$('q').value=b.textContent;$('quick').hidden=true;$('qgo').click()}};
 
 let msgs=[],unread=0,watch;
 function badge(){const b=$('chatbtn');if(unread)b.dataset.n=unread>99?'99+':unread;else delete b.dataset.n}
@@ -392,7 +395,7 @@ function drawPlans(){const list=plans(),box=$('plans');box.textContent='';
     const b3=el('button','ลบ',a);b3.className='ic trash del';
     b3.onclick=async()=>{if(await ask('ลบแผนนี้ไหม','ลบ','ยกเลิก')){write('plans',plans().filter(x=>x.id!==p.id));drawPlans()}}})}
 $('padd').onclick=()=>{const name=$('pname').value.trim();if(!name)return tell('ตั้งชื่อทริปก่อน');
-  write('plans',[...plans(),{id:Date.now(),name,date:$('pdate').value,dest:$('pdest').value.trim(),note:$('pnote').value.trim()}].sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')));
+  write('plans',[...plans(),{id:Date.now(),name,date:$('pdate').value,dest:$('pdest').value.trim(),note:$('pnote'].value.trim()}].sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')));
   for(const k of ['pname','pdate','pdest','pnote'])$(k).value='';closeSheet();drawPlans()};
 drawPlans();
 $('code').oninput=()=>$('go').textContent=$('code').value.trim()?'เข้าห้อง':'สร้างห้องและเข้า';
